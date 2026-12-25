@@ -1,8 +1,8 @@
 /* Page toggle (Scoreboard / Family MLB / Stadiums) and the stadium tracker. Needs stadium-data.js. */
 (() => {
-  // Paste the Apps Script web app URL here to sync with the "MLB Stadium Tracker" Sheet (see apps-script/Stadiums.gs).
-  // While it's empty, changes are kept on the device that made them.
-  const API_URL = '';
+  // The Apps Script web app URL that syncs with the "MLB Stadium Tracker" Sheet (see apps-script/Stadiums.gs).
+  // If it's empty, changes are kept on the device that made them.
+  const API_URL = 'https://script.google.com/macros/s/AKfycbw2EgbY9IT5zLlQpgdTGZ83OzxgCIj_xv4D4ejhUFKUOv8ravvjq-YEP0r_Mr3H6MYT/exec';
 
   // Order here is the order of slices in a split dot. key = the letter used in stadium-data.js; col = Sheet header.
   const FAMILY = [
