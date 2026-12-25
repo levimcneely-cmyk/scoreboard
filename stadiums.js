@@ -113,6 +113,23 @@
     put(PENDING_KEY, pending); put(PASS_KEY, passcode);
   }
 
+  /* ---------- details ---------- */
+  const view = el('st-view');
+  let viewing = '';
+  function openView(id){
+    const s = STADIUMS.find(x => x.id === id), v = who(s);
+    viewing = id;
+    el('sv-park').textContent = s.park;
+    el('sv-team').textContent = `${s.team}, ${s.city}`;
+    el('sv-dot').innerHTML = icon(v, 40);
+    el('sv-who').innerHTML = FAMILY.map(f => { const y = v.includes(f.key);
+      return `<li>${icon(y ? f.key : '', 22)}<span>${f.name}</span><em class="${y ? '' : 'no'}">${y ? 'Been there' : 'Not yet'}</em></li>`; }).join('');
+    view.showModal();
+  }
+  el('sv-close').addEventListener('click', () => view.close());
+  view.addEventListener('click', e => { if(e.target === view) view.close(); });
+  el('sv-edit').addEventListener('click', () => { view.close(); openForm(viewing); });
+
   /* ---------- add / edit ---------- */
   const dlg = el('st-dlg'), form = el('st-form'), sel = el('st-pick');
   let picked = '';
@@ -130,7 +147,8 @@
     sel.innerHTML = `<option value="">Pick a stadium</option><optgroup label="Still to go">${by(x => !who(x))}</optgroup><optgroup label="Been there">${by(x => who(x))}</optgroup>`;
     sel.value = id || '';
     picked = s ? who(s) : '';
-    el('st-title').textContent = s && who(s) ? 'Edit stadium' : 'Add stadium';
+    el('st-title').textContent = s ? s.park : 'Add stadium';
+    el('st-pickrow').hidden = !!s;      // editing from a details card: the stadium is already chosen
     el('st-err').textContent = '';
     el('st-passrow').hidden = !API_URL || !!get(PASS_KEY, '');
     el('st-pass').value = get(PASS_KEY, '');
@@ -169,16 +187,16 @@
     save(picked);
   });
   el('st-clear').addEventListener('click', () => save(''));
-  el('st-cancel').addEventListener('click', () => dlg.close());
+  el('st-cancel').addEventListener('click', () => { const back = el('st-pickrow').hidden; dlg.close(); if(back) openView(sel.value); });
   dlg.addEventListener('click', e => { if(e.target === dlg) dlg.close(); });
   el('st-add').addEventListener('click', () => openForm(''));
-  el('page-stadiums').addEventListener('click', e => { const r = e.target.closest('.strow'); if(r) openForm(r.dataset.id); });
+  el('page-stadiums').addEventListener('click', e => { const r = e.target.closest('.strow'); if(r) openView(r.dataset.id); });
   // Dots are small on a phone, so a tap picks the nearest ballpark within reach.
   el('st-map').addEventListener('click', e => {
     const b = el('st-map').getBoundingClientRect(), k = 720 / b.width;
     const x = (e.clientX - b.left) * k, y = (e.clientY - b.top) * k;
     const near = STADIUMS.map(s => ({ id:s.id, d:Math.hypot(s.x - x, s.y - y) })).sort((a, b) => a.d - b.d)[0];
-    if(near.d < 22 * k) openForm(near.id);
+    if(near.d < 22 * k) openView(near.id);
   });
 
   document.querySelectorAll('.pg').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.page); showPage(); }));
