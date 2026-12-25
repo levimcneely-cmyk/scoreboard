@@ -1,4 +1,4 @@
-/* Page toggle (Scoreboard / Family MLB / Stadiums) and the stadium tracker. Needs stadium-data.js. */
+/* Stadium tracker. pages.js loads this and stadium-data.js the first time the page opens. */
 (() => {
   // The Apps Script web app URL that syncs with the "MLB Stadium Tracker" Sheet (see apps-script/Stadiums.gs).
   // If it's empty, changes are kept on the device that made them.
@@ -18,40 +18,6 @@
   const get = (k, d) => { try{ return JSON.parse(localStorage.getItem(k)) ?? d; }catch(e){ return d; } };
   const put = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } };
   const clean = s => FAMILY.map(f => f.key).filter(k => String(s || '').includes(k)).join('');
-
-  /* ---------- page toggle ---------- */
-  const PAGES = ['scores', 'mlb', 'stadiums'];
-  function showPage(){
-    const h = location.hash.slice(1), page = PAGES.includes(h) ? h : 'scores';
-    document.body.dataset.page = page;
-    PAGES.forEach(p => {
-      el('page-' + p).hidden = p !== page;
-      const b = document.querySelector(`.pg[data-page="${p}"]`);
-      if(p === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-    });
-    if(page === 'mlb') openMlb();
-    if(page === 'stadiums') pull();
-    scrollTo(0, 0);
-  }
-
-  // The family MLB tracker is its own app on the same domain. Show it at full height so the page scrolls as one.
-  let mlbOpen = false;
-  function openMlb(){
-    if(mlbOpen) return;
-    mlbOpen = true;
-    const f = el('mlbframe');
-    f.addEventListener('load', () => {
-      let d; try{ d = f.contentDocument; }catch(e){}
-      if(!d?.body || !d.querySelector('#cards')){ f.style.height = '80vh'; return; }
-      const css = d.createElement('style');
-      css.textContent = 'html{overflow:hidden}body{min-height:0!important;padding-bottom:.5rem!important}header{position:static!important;padding-top:1rem!important}.herdco-footer{display:none!important}';
-      d.head.append(css);
-      const fit = () => { f.style.height = Math.ceil(d.body.getBoundingClientRect().height) + 'px'; };
-      new ResizeObserver(fit).observe(d.body);
-      fit();
-    });
-    f.src = f.dataset.src;
-  }
 
   /* ---------- who's been where ---------- */
   let remote = get(REMOTE_KEY, null);      // last copy of the Sheet: { id: 'LA' }
@@ -73,12 +39,14 @@
   }
   const icon = (v, size = 20) => `<svg class="sdot" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${dot(v, 12, 12, 10)}</svg>`;
 
+  // The map itself never changes, so it's drawn once. Only the dots redraw.
+  el('st-map').innerHTML = `<path class="land" d="${MAP_OUTLINE}"/><path class="borders" d="${MAP_BORDERS}"/><g id="st-dots"></g>`;
+
   function draw(){
     const all = STADIUMS.map(s => ({ ...s, v: who(s) }));
     const been = all.filter(s => s.v), togo = all.filter(s => !s.v), together = all.filter(s => s.v.length === FAMILY.length);
     el('st-sub').textContent = `${been.length} of ${all.length} visited, ${together.length} together`;
-    el('st-map').innerHTML = `<path class="land" d="${MAP_OUTLINE}"/><path class="borders" d="${MAP_BORDERS}"/>`
-      + [...togo, ...been].map(s => `<g><title>${s.park}: ${s.v ? names(s.v) : 'not yet'}</title>${dot(s.v, s.x, s.y, 11.5)}</g>`).join('');
+    el('st-dots').innerHTML = [...togo, ...been].map(s => `<g><title>${s.park}: ${s.v ? names(s.v) : 'not yet'}</title>${dot(s.v, s.x, s.y, 11.5)}</g>`).join('');
     el('st-map').setAttribute('aria-label', `Map of the 30 MLB ballparks. ${been.length} visited. The same information is in the lists below.`);
     el('st-people').innerHTML = FAMILY.map(f => `<li>${icon(f.key, 22)}<span>${f.name}</span><b>${all.filter(s => s.v.includes(f.key)).length}</b></li>`).join('')
       + `<li>${icon('LABD', 22)}<span>All of us</span><b>${together.length}</b></li>`;
@@ -99,11 +67,17 @@
     catch(e){ throw new Error("Couldn't reach the Google Sheet. Check your connection and try again."); }
     finally{ clearTimeout(t); }
     if(!j.ok) throw new Error(j.error || "The Google Sheet didn't accept that.");
+    pulledAt = Date.now();
     remote = j.visits; put(REMOTE_KEY, remote);
   }
+  // Re-reads the Sheet when the page is opened or returned to, at most once a minute.
+  let pulledAt = 0;
   async function pull(){
-    if(!API_URL) return;
-    try{ await call({ cache:'no-store' }); draw(); }catch(e){ /* keep showing the last copy */ }
+    if(!API_URL || document.hidden || document.body.dataset.page !== 'stadiums' || Date.now() - pulledAt < 60e3) return;
+    pulledAt = Date.now();
+    const before = JSON.stringify(remote);
+    try{ await call({ cache:'no-store' }); if(JSON.stringify(remote) !== before) draw(); }
+    catch(e){ pulledAt = 0; /* keep showing the last copy, try again next time */ }
   }
   // Sends every waiting change. text/plain avoids a CORS preflight, which Apps Script can't answer.
   async function push(passcode){
@@ -199,8 +173,8 @@
     if(near.d < 22 * k) openView(near.id);
   });
 
-  document.querySelectorAll('.pg').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.page); showPage(); }));
-  addEventListener('hashchange', showPage);
+  addEventListener('pagechange', pull);
+  document.addEventListener('visibilitychange', pull);
   draw();
-  showPage();
+  pull();
 })();

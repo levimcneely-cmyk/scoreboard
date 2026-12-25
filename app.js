@@ -112,7 +112,18 @@ function renderLive(){
   return `<div class="nolive"><b>Nothing live right now</b>${nextUp ? `Next up: ${esc(nextUp.slate.what)}, ${esc(dayLabel(new Date(nextUp.slate.date)))} at ${esc(timeLabel(new Date(nextUp.slate.date)))}` : 'Games show up here 10 minutes before they start.'}</div>`;
 }
 
+// Only touch the page when something changed. Saves work and keeps opened standings from snapping shut.
+const drawn = new Map();
+function setHTML(sel, html){ if(drawn.get(sel) !== html){ drawn.set(sel, html); $(sel).innerHTML = html; } }
+
+// Several teams often finish loading at once, so draw them together
+let queued = false;
 function render(){
+  if(queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+function draw(){
   const liveCount = Object.values(state).filter(m => m.liveCard).length;
   const cnt = $('#livecnt'); cnt.hidden = !liveCount; cnt.textContent = liveCount;
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
@@ -120,20 +131,19 @@ function render(){
   const models = cfgs.map(c => state[keyOf(c)]).filter(Boolean)
     .sort((a,b) => (a.sortKey - b.sortKey) || (a.order - b.order));
   const pending = cfgs.length - models.length;
-  $('#list').innerHTML = tab === 'live' ? renderLive()
-    : models.map(cardHTML).join('') + '<div class="skel"></div>'.repeat(Math.max(0, pending));
+  setHTML('#list', tab === 'live' ? renderLive()
+    : models.map(cardHTML).join('') + '<div class="skel"></div>'.repeat(Math.max(0, pending)));
 
   // Slate: everything tracked, next 7 days
   const horizon = Date.now() + 7*DAY;
   const items = Object.values(state).filter(m => m.slate && (m.slate.live || (+new Date(m.slate.date) < horizon && +new Date(m.slate.date) > Date.now() - 4*3600e3)))
     .map(m => ({ ...m.slate, date:new Date(m.slate.date), fam: m.group === 'family' }))
     .sort((a,b) => (b.live - a.live) || (a.date - b.date));
-  const slate = $('#slate');
-  slate.innerHTML = '<h2>Coming up this week</h2>' + (items.length ? items.map(s => `<div class="srow ${s.fam ? 'fam' : ''}">
+  setHTML('#slate', '<h2>Coming up this week</h2>' + (items.length ? items.map(s => `<div class="srow ${s.fam ? 'fam' : ''}">
       <div class="when">${s.live ? '<span class="live"><span class="dot"></span>Live</span>' : esc(dayLabel(s.date).replace('Tomorrow','Tmrw'))}${!s.live ? `<small>${s.tbd ? 'TBA' : timeLabel(s.date)}</small>` : ''}</div>
       ${s.logo ? `<img class="logo" style="width:26px;height:26px" src="${esc(s.logo)}" alt="">` : `<div class="mono" style="width:26px;height:26px;font-size:10px;border-radius:6px;--tc:${esc(s.color)}">${esc(s.mono||'')}</div>`}
       <div class="what">${esc(s.what)}</div><div class="tv">${esc(s.tv||'')}</div></div>`).join('')
-    : '<div class="empty">Nothing on the schedule in the next 7 days.</div>');
+    : '<div class="empty">Nothing on the schedule in the next 7 days.</div>'));
 }
 
 /* ---------- load / cache ---------- */
@@ -160,9 +170,12 @@ function refinish(){
   TEAMS.forEach(cfg => { const m = state[keyOf(cfg)]; if(m) finish(cfg, m); });
 }
 
-let timer = null, busy = false;
+let timer = null, busy = false, waiting = false;
+const resting = () => document.hidden || document.body.dataset.page !== 'scores';
 async function refreshAll(force = false){
   if(busy) return;
+  if(resting()){ waiting = true; return; }    // nobody is looking at the scores; catch up when they come back
+  waiting = false;
   busy = true;
   const btn = $('#refresh'); btn.disabled = true; btn.textContent = 'Updating…';
   sbCache = new Map();
@@ -198,7 +211,7 @@ async function refreshAll(force = false){
   const live = Object.values(state).some(m => m.live) || starts.some(s => s - now < 10*60e3 && now - s < 4*3600e3);
   const untilNext = Math.min(...starts.filter(s => s - SOON > now).map(s => s - SOON - now), Infinity);
   const delay = live ? 30e3 : Math.max(15e3, Math.min(5*60e3, untilNext + 5e3));
-  timer = setTimeout(refreshAll, delay);
+  timer = setTimeout(() => refreshAll(), delay);
 }
 
 async function boot(){
@@ -206,6 +219,7 @@ async function boot(){
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; try{ localStorage.setItem(TAB_KEY, tab); }catch(e){} render(); }));
   $('#refresh').addEventListener('click', () => refreshAll(true));
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') refreshAll(); });
+  addEventListener('pagechange', () => { if(waiting) refreshAll(); });
   try{ setTeams(await (await fetch('teams.json', { cache:'no-cache' })).json()); }
   catch(e){ $('#updated').textContent = "Couldn't load the team list (teams.json)."; return; }
   const cachedAt = loadCache();
